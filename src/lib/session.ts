@@ -1,4 +1,5 @@
 import "server-only";
+import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
@@ -27,6 +28,7 @@ function isBootstrapAdmin(email: string): boolean {
  * Removing an email from allowed_emails revokes access immediately.
  */
 export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
+  await io();
   const session = await auth();
   const rawEmail = session?.user?.email;
   if (!rawEmail) return null;
