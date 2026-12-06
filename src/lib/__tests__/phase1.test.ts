@@ -1,0 +1,163 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseAnswerKeyText } from "../answer-key-parser";
+import {
+  evaluateAnswer,
+  formatDuration,
+  formatStoredAnswer,
+  resolveQuestionMarking,
+} from "../scoring";
+import {
+  AllowedEmailInputSchema,
+  ExamProfileInputSchema,
+} from "../validators";
+
+test("parseAnswerKeyText parses standard numbered, Q-prefixed, multi-column, and JSON formats", () => {
+  const mixed = `
+    1. A   2. b   3) C
+    Q4: (D)
+    Q.5 - a
+    6\tB
+    7, c
+  `;
+  assert.deepEqual(parseAnswerKeyText(mixed), {
+    1: "A",
+    2: "B",
+    3: "C",
+    4: "D",
+    5: "A",
+    6: "B",
+    7: "C",
+  });
+
+  const json = '{"10": "d", "11": "A"}';
+  assert.deepEqual(parseAnswerKeyText(json), {
+    10: "D",
+    11: "A",
+  });
+});
+
+test("evaluateAnswer handles MCQ correct, wrong with negative marking, and skipped", () => {
+  const correct = evaluateAnswer({
+    correctAnswer: { type: "MCQ", value: "B" },
+    selectedOption: { type: "MCQ", value: "b" },
+    marks: 3,
+    negativeMarks: 1,
+  });
+  assert.deepEqual(correct, {
+    attempted: true,
+    isCorrect: true,
+    marksAwarded: 3,
+  });
+
+  const wrong = evaluateAnswer({
+    correctAnswer: { type: "MCQ", value: "B" },
+    selectedOption: { type: "MCQ", value: "C" },
+    marks: 3,
+    negativeMarks: 1,
+  });
+  assert.deepEqual(wrong, {
+    attempted: true,
+    isCorrect: false,
+    marksAwarded: -1,
+  });
+
+  const skipped = evaluateAnswer({
+    correctAnswer: { type: "MCQ", value: "B" },
+    selectedOption: null,
+    marks: 3,
+    negativeMarks: 1,
+  });
+  assert.deepEqual(skipped, {
+    attempted: false,
+    isCorrect: null,
+    marksAwarded: 0,
+  });
+});
+
+test("evaluateAnswer supports MSQ and NAT ranges cleanly", () => {
+  const msqOk = evaluateAnswer({
+    correctAnswer: { type: "MSQ", values: ["A", "C"] },
+    selectedOption: { type: "MSQ", values: ["C", "A"] },
+    marks: 2,
+    negativeMarks: 0,
+  });
+  assert.equal(msqOk.isCorrect, true);
+  assert.equal(msqOk.marksAwarded, 2);
+
+  const natOk = evaluateAnswer({
+    correctAnswer: { type: "NAT", min: 4.9, max: 5.1 },
+    selectedOption: { type: "NAT", value: 5.05 },
+    marks: 2,
+    negativeMarks: 0,
+  });
+  assert.equal(natOk.isCorrect, true);
+});
+
+test("resolveQuestionMarking applies precedence: question -> section -> exam", () => {
+  const fromSection = resolveQuestionMarking({
+    questionMarks: null,
+    questionNegativeMarks: null,
+    sectionConfig: {
+      name: "Core",
+      questionCount: 55,
+      timeLimitMinutes: null,
+      lockedInOrder: false,
+      marksPerCorrect: 2,
+      negativeMarking: 0.67,
+    },
+    examMarksPerCorrect: 1,
+    examNegativeMarking: 0.33,
+  });
+  assert.deepEqual(fromSection, { marks: 2, negativeMarks: 0.67 });
+
+  const fromQuestion = resolveQuestionMarking({
+    questionMarks: 4,
+    questionNegativeMarks: 1,
+    sectionConfig: {
+      name: "Core",
+      questionCount: 55,
+      timeLimitMinutes: null,
+      lockedInOrder: false,
+      marksPerCorrect: 2,
+      negativeMarking: 0.67,
+    },
+    examMarksPerCorrect: 1,
+    examNegativeMarking: 0.33,
+  });
+  assert.deepEqual(fromQuestion, { marks: 4, negativeMarks: 1 });
+});
+
+test("formatting helpers and Zod validators work as expected", () => {
+  assert.equal(formatDuration(65), "01:05");
+  assert.equal(formatDuration(3661), "1:01:01");
+  assert.equal(formatStoredAnswer({ type: "MCQ", value: "A" }), "A");
+  assert.equal(formatStoredAnswer(null), "—");
+
+  const validExam = ExamProfileInputSchema.safeParse({
+    name: "GATE CS",
+    totalDurationMinutes: 180,
+    marksPerCorrect: 1,
+    negativeMarking: 0.33,
+    allowedQuestionTypes: ["MCQ", "MSQ", "NAT"],
+    sections: [
+      {
+        name: "GA",
+        questionCount: 10,
+        timeLimitMinutes: null,
+        lockedInOrder: false,
+      },
+    ],
+  });
+  assert.equal(validExam.success, true);
+
+  const validEmail = AllowedEmailInputSchema.safeParse({
+    email: "  Friend@Gmail.com ",
+    role: "member",
+    dailyAiLimit: 20,
+  });
+  assert.equal(validEmail.success, true);
+  if (validEmail.success) {
+    assert.equal(validEmail.data.email, "friend@gmail.com");
+  }
+});
