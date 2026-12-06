@@ -18,7 +18,14 @@ import {
 import { parseAnswerKeyText } from "@/lib/answer-key-parser";
 import { resolveQuestionMarking } from "@/lib/scoring";
 
+export const maxDuration = 60;
+
 const MAX_PDF_BYTES = 4 * 1024 * 1024; // 4 MB safe under Vercel serverless limit
+
+interface CachedExtractionPayload {
+  questions: ExtractedQuestion[];
+  embeddedAnswers: Record<number, string>;
+}
 
 export async function POST(request: Request) {
   const authResult = await getApiAdmin();
@@ -63,7 +70,7 @@ export async function POST(request: Request) {
     );
   }
 
-  let pdfBase64: string | undefined;
+  let pdfBuffer: Buffer | undefined;
   let pdfHashPayload: string | Buffer = rawText;
 
   if (pdfFile instanceof File && pdfFile.size > 0) {
@@ -76,9 +83,8 @@ export async function POST(request: Request) {
         { status: 413 }
       );
     }
-    const buf = Buffer.from(await pdfFile.arrayBuffer());
-    pdfBase64 = buf.toString("base64");
-    pdfHashPayload = buf;
+    pdfBuffer = Buffer.from(await pdfFile.arrayBuffer());
+    pdfHashPayload = pdfBuffer;
   } else if (!rawText) {
     return NextResponse.json(
       { error: "Upload a PDF file or paste the PYQ text." },
@@ -87,15 +93,15 @@ export async function POST(request: Request) {
   }
 
   const extractionCacheKey = hashAiInput(
-    `import_pyq:${exam.id}:${exam.updatedAt.toISOString()}`,
+    `import_pyq_v2:${exam.id}:${exam.updatedAt.toISOString()}`,
     pdfHashPayload
   );
 
-  let extractedQuestions =
-    await getCachedAiResponse<ExtractedQuestion[]>(extractionCacheKey);
-  let usedCache = Boolean(extractedQuestions);
+  let extractionResult =
+    await getCachedAiResponse<CachedExtractionPayload>(extractionCacheKey);
+  let usedCache = Boolean(extractionResult);
 
-  if (!extractedQuestions) {
+  if (!extractionResult) {
     const quota = await consumeAiQuota(
       authResult.user.id,
       authResult.user.dailyAiLimit,
@@ -111,18 +117,18 @@ export async function POST(request: Request) {
     }
 
     try {
-      extractedQuestions = await extractQuestionsWithGemini({
+      extractionResult = await extractQuestionsWithGemini({
         examName: exam.name,
         sections: exam.sections,
         defaultMarks: exam.marksPerCorrect,
         allowedTypes: exam.allowedQuestionTypes,
-        pdfBase64,
+        pdfBuffer,
         rawText: rawText || undefined,
       });
       await setCachedAiResponse(
         extractionCacheKey,
-        "import_pyq",
-        extractedQuestions
+        "import_pyq_v2",
+        extractionResult
       );
     } catch (err) {
       const msg =
@@ -131,7 +137,9 @@ export async function POST(request: Request) {
     }
   }
 
-  // Parse answer key (text + optional PDF)
+  const extractedQuestions = extractionResult.questions;
+
+  // Priority: 1. pasted answerKeyText, 2. uploaded answerKeyPdf, 3. embedded answers from solved PDF
   const answerMap: Record<number, string> = parseAnswerKeyText(answerKeyText);
 
   if (answerKeyPdf instanceof File && answerKeyPdf.size > 0) {
@@ -170,6 +178,15 @@ export async function POST(request: Request) {
       if (!answerMap[qNum]) {
         answerMap[qNum] = ans;
       }
+    }
+  }
+
+  for (const [qNumStr, ans] of Object.entries(
+    extractionResult.embeddedAnswers ?? {}
+  )) {
+    const qNum = Number(qNumStr);
+    if (!answerMap[qNum]) {
+      answerMap[qNum] = ans;
     }
   }
 
