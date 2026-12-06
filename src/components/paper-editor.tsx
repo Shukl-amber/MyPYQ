@@ -1,18 +1,27 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   CheckCircle2,
+  Crop,
   Eye,
   EyeOff,
+  ImagePlus,
   Plus,
   Save,
   Trash2,
+  X,
 } from "lucide-react";
 import type { ExamSectionConfig, QuestionOption, QuestionType } from "@/db/schema";
 import { MathMarkdown } from "@/components/math-markdown";
+import {
+  compressImageBlobToDataUrl,
+  loadPdfHelper,
+  type LoadedPdfHelper,
+} from "@/lib/pdf-client-cropper";
+import { PdfCropModal } from "@/components/pdf-crop-modal";
 
 export interface EditableQuestion {
   id?: string;
@@ -21,6 +30,10 @@ export interface EditableQuestion {
   topic: string;
   subtopic: string | null;
   text: string;
+  imageUrl?: string | null;
+  hasDiagram?: boolean;
+  pdfPage?: number | null;
+  diagramBox?: [number, number, number, number] | number[] | null;
   options: QuestionOption[];
   correctAnswer: { type: "MCQ"; value: string };
   marks: number;
@@ -50,6 +63,7 @@ export function PaperEditor({
   initialStatus = "published",
   initialQuestions,
   importMeta,
+  pdfFile = null,
   onReset,
 }: {
   mode: "create" | "edit";
@@ -67,6 +81,7 @@ export function PaperEditor({
     uncertainCount: number;
     cached: boolean;
   } | null;
+  pdfFile?: File | null;
   onReset?: () => void;
 }) {
   const router = useRouter();
@@ -83,6 +98,73 @@ export function PaperEditor({
   const [previewMap, setPreviewMap] = useState<Record<number, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [pdfHelper, setPdfHelper] = useState<LoadedPdfHelper | null>(null);
+  const [cropTargetIdx, setCropTargetIdx] = useState<number | null>(null);
+  const [croppingMsg, setCroppingMsg] = useState<string | null>(null);
+  const autoCroppedRef = useRef(false);
+
+  // Load PDF in browser & auto-crop any Gemini-detected diagram bounding boxes
+  useEffect(() => {
+    if (!pdfFile) return;
+    let cancelled = false;
+
+    async function initPdfAndAutoCrop() {
+      if (!pdfFile) return;
+      try {
+        const helper = await loadPdfHelper(pdfFile);
+        if (cancelled) return;
+        setPdfHelper(helper);
+
+        if (autoCroppedRef.current) return;
+        autoCroppedRef.current = true;
+
+        const targets = initialQuestions
+          .map((q, idx) => ({ q, idx }))
+          .filter(
+            ({ q }) =>
+              q.hasDiagram &&
+              !q.imageUrl &&
+              Array.isArray(q.diagramBox) &&
+              q.diagramBox.length === 4 &&
+              q.pdfPage
+          );
+
+        if (targets.length === 0) return;
+
+        setCroppingMsg(`Auto-cropping ${targets.length} diagram(s) from PDF...`);
+        const updates = new Map<number, string>();
+
+        for (const { q, idx } of targets) {
+          if (cancelled) return;
+          const box = q.diagramBox as [number, number, number, number];
+          const dataUrl = await helper.cropNormalizedBox(q.pdfPage!, box);
+          if (dataUrl) {
+            updates.set(idx, dataUrl);
+          }
+        }
+
+        if (!cancelled && updates.size > 0) {
+          setQuestions((prev) =>
+            prev.map((item, idx) =>
+              updates.has(idx)
+                ? { ...item, imageUrl: updates.get(idx) ?? null }
+                : item
+            )
+          );
+        }
+      } catch {
+        // Non-fatal: manual upload/paste still works
+      } finally {
+        if (!cancelled) setCroppingMsg(null);
+      }
+    }
+
+    void initPdfAndAutoCrop();
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfFile, initialQuestions]);
 
   const selectedExam = useMemo(
     () => exams.find((e) => e.id === examId) ?? exams[0],
@@ -120,6 +202,30 @@ export function PaperEditor({
     );
   }
 
+  async function handleImageUpload(qIdx: number, file: File) {
+    const dataUrl = await compressImageBlobToDataUrl(file);
+    updateQuestion(qIdx, { imageUrl: dataUrl, hasDiagram: true });
+  }
+
+  async function handleCardPaste(
+    qIdx: number,
+    e: React.ClipboardEvent<HTMLDivElement>
+  ) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type.startsWith("image/")) {
+        const blob = item.getAsFile();
+        if (blob) {
+          e.preventDefault();
+          const dataUrl = await compressImageBlobToDataUrl(blob);
+          updateQuestion(qIdx, { imageUrl: dataUrl, hasDiagram: true });
+          break;
+        }
+      }
+    }
+  }
+
   function addBlankQuestion() {
     const nextNum =
       questions.reduce((m, q) => Math.max(m, q.questionNumber), 0) + 1;
@@ -132,6 +238,8 @@ export function PaperEditor({
         topic: "General",
         subtopic: null,
         text: "",
+        imageUrl: null,
+        hasDiagram: false,
         options: [
           { key: "A", text: "" },
           { key: "B", text: "" },
@@ -179,6 +287,8 @@ export function PaperEditor({
           topic: q.topic.trim() || "General",
           subtopic: q.subtopic?.trim() || null,
           text: q.text,
+          imageUrl: q.imageUrl ?? null,
+          hasDiagram: Boolean(q.hasDiagram || q.imageUrl),
           options: q.options,
           correctAnswer: q.correctAnswer,
           marks: Number(q.marks),
@@ -240,6 +350,11 @@ export function PaperEditor({
                   {uncertainCount} flagged for review
                 </span>
                 {importMeta.cached ? " · Served from AI cache" : ""}
+              </p>
+            )}
+            {croppingMsg && (
+              <p className="mt-0.5 text-xs font-medium text-indigo-600">
+                {croppingMsg}
               </p>
             )}
           </div>
@@ -392,6 +507,7 @@ export function PaperEditor({
           return (
             <div
               key={idx}
+              onPaste={(e) => void handleCardPaste(idx, e)}
               className={`rounded-2xl border bg-white p-5 shadow-xs space-y-4 ${
                 q.uncertain
                   ? "border-amber-400 ring-1 ring-amber-200"
@@ -403,6 +519,11 @@ export function PaperEditor({
                   <span className="inline-flex h-7 items-center rounded-lg bg-slate-900 px-2.5 text-xs font-bold text-white">
                     Q{q.questionNumber}
                   </span>
+                  {q.hasDiagram && (
+                    <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">
+                      Diagram
+                    </span>
+                  )}
                   {q.uncertain ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
                       <AlertTriangle className="h-3.5 w-3.5" />
@@ -416,7 +537,32 @@ export function PaperEditor({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {pdfHelper && (
+                    <button
+                      type="button"
+                      onClick={() => setCropTargetIdx(idx)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                    >
+                      <Crop className="h-3.5 w-3.5" />
+                      Crop from PDF
+                    </button>
+                  )}
+
+                  <label className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer">
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    <span>Image / Paste</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleImageUpload(idx, f);
+                      }}
+                    />
+                  </label>
+
                   {q.uncertain && (
                     <button
                       type="button"
@@ -443,11 +589,11 @@ export function PaperEditor({
                   >
                     {showPreview ? (
                       <>
-                        <EyeOff className="h-3.5 w-3.5" /> Hide KaTeX Preview
+                        <EyeOff className="h-3.5 w-3.5" /> Hide Preview
                       </>
                     ) : (
                       <>
-                        <Eye className="h-3.5 w-3.5" /> Show KaTeX Preview
+                        <Eye className="h-3.5 w-3.5" /> Show Preview
                       </>
                     )}
                   </button>
@@ -584,6 +730,27 @@ export function PaperEditor({
                 </div>
               </div>
 
+              {q.imageUrl && (
+                <div className="relative inline-block rounded-xl border border-slate-200 bg-slate-50 p-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={q.imageUrl}
+                    alt={`Diagram for Q${q.questionNumber}`}
+                    className="max-h-64 w-auto rounded-lg object-contain"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateQuestion(idx, { imageUrl: null, hasDiagram: false })
+                    }
+                    title="Remove diagram"
+                    className="absolute -right-2 -top-2 rounded-full bg-rose-600 p-1 text-white shadow hover:bg-rose-700 cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+
               <div
                 className={`grid gap-4 ${
                   showPreview ? "lg:grid-cols-2" : "grid-cols-1"
@@ -591,7 +758,8 @@ export function PaperEditor({
               >
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600">
-                    Question Text (Markdown + LaTeX $...$)
+                    Question Text (Markdown + LaTeX $...$) — Ctrl+V on card to
+                    paste image
                   </label>
                   <textarea
                     rows={4}
@@ -667,6 +835,23 @@ export function PaperEditor({
           );
         })}
       </div>
+
+      {pdfHelper && cropTargetIdx !== null && questions[cropTargetIdx] && (
+        <PdfCropModal
+          pdfHelper={pdfHelper}
+          initialPage={questions[cropTargetIdx].pdfPage ?? 1}
+          questionNumber={questions[cropTargetIdx].questionNumber}
+          onApplyCrop={(dataUrl, pageUsed) => {
+            updateQuestion(cropTargetIdx, {
+              imageUrl: dataUrl,
+              hasDiagram: true,
+              pdfPage: pageUsed,
+            });
+            setCropTargetIdx(null);
+          }}
+          onClose={() => setCropTargetIdx(null)}
+        />
+      )}
     </div>
   );
 }

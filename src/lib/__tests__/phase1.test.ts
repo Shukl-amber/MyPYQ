@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { PDFDocument } from "pdf-lib";
 import { parseAnswerKeyText } from "../answer-key-parser";
+import { parsePageRange, splitPdfPages } from "../pdf-chunker";
 import {
   evaluateAnswer,
   formatDuration,
@@ -160,4 +162,34 @@ test("formatting helpers and Zod validators work as expected", () => {
   if (validEmail.success) {
     assert.equal(validEmail.data.email, "friend@gmail.com");
   }
+});
+
+test("parsePageRange parses ranges, single pages, and defaults cleanly", () => {
+  assert.deepEqual(parsePageRange("", 5), [1, 2, 3, 4, 5]);
+  assert.deepEqual(parsePageRange("1-3, 5, 2", 10), [1, 2, 3, 5]);
+  assert.deepEqual(parsePageRange("4-1", 6), [1, 2, 3, 4]);
+  assert.deepEqual(parsePageRange("99", 4), [1, 2, 3, 4]);
+});
+
+test("splitPdfPages chunks selected pages without overlap", async () => {
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < 10; i++) doc.addPage();
+  const buf = Buffer.from(await doc.save());
+
+  const { totalPages, selectedPages, chunks } = await splitPdfPages(buf, {
+    pagesPerChunk: 2,
+    pageRange: "1-6",
+  });
+
+  assert.equal(totalPages, 10);
+  assert.deepEqual(selectedPages, [1, 2, 3, 4, 5, 6]);
+  assert.equal(chunks.length, 3);
+  assert.deepEqual(
+    chunks.map((c) => c.pageNumbers),
+    [
+      [1, 2],
+      [3, 4],
+      [5, 6],
+    ]
+  );
 });

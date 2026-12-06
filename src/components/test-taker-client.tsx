@@ -33,6 +33,8 @@ export interface TestQuestion {
   topic: string;
   subtopic: string | null;
   text: string;
+  imageUrl: string | null;
+  hasDiagram: boolean;
   options: QuestionOption[];
   marks: number;
   negativeMarks: number | null;
@@ -759,8 +761,18 @@ export function TestTakerClient({
           </div>
 
           <div className="flex-1 px-6 py-5 space-y-6">
-            <div className="text-slate-900 text-[15px] leading-relaxed">
+            <div className="text-slate-900 text-[15px] leading-relaxed space-y-3">
               <MathMarkdown content={currentQuestion.text} />
+              {currentQuestion.imageUrl && (
+                <div className="rounded-xl border border-slate-200 bg-white p-2 inline-block max-w-full">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={currentQuestion.imageUrl}
+                    alt={`Diagram for Question ${currentQuestion.questionNumber}`}
+                    className="max-h-96 w-auto max-w-full object-contain rounded-lg"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="space-y-2.5">

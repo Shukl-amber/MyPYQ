@@ -54,6 +54,8 @@ export async function POST(request: Request) {
     topic: q.topic,
     subtopic: q.subtopic ?? null,
     text: q.text,
+    imageUrl: q.imageUrl ?? null,
+    hasDiagram: q.hasDiagram ?? false,
     options: q.options,
     correctAnswer: q.correctAnswer,
     marks: q.marks,

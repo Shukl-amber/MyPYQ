@@ -12,6 +12,7 @@ export interface ScoreQuestionItem {
   section: string;
   topic: string;
   text: string;
+  imageUrl: string | null;
   options: QuestionOption[];
   correctAnswer: StoredAnswer;
   selectedOption: StoredUserResponse | null;
@@ -103,8 +104,18 @@ export function ScoreReviewClient({ items }: { items: ScoreQuestionItem[] }) {
 
               {isOpen && (
                 <div className="border-t border-slate-100 bg-slate-50/60 px-6 py-4 space-y-3">
-                  <div className="text-sm text-slate-900">
+                  <div className="text-sm text-slate-900 space-y-2">
                     <MathMarkdown content={item.text} />
+                    {item.imageUrl && (
+                      <div className="rounded-xl border border-slate-200 bg-white p-2 inline-block max-w-full">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={item.imageUrl}
+                          alt={`Diagram for Question ${item.questionNumber}`}
+                          className="max-h-80 w-auto max-w-full object-contain rounded-lg"
+                        />
+                      </div>
+                    )}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {item.options.map((opt) => {

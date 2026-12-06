@@ -47,6 +47,8 @@ async function EditPaperContent({
     topic: q.topic,
     subtopic: q.subtopic,
     text: q.text,
+    imageUrl: q.imageUrl,
+    hasDiagram: q.hasDiagram,
     options: q.options,
     correctAnswer:
       q.correctAnswer.type === "MCQ"

@@ -92,6 +92,8 @@ export async function GET(
       topic: q.topic,
       subtopic: q.subtopic,
       text: q.text,
+      imageUrl: q.imageUrl,
+      hasDiagram: q.hasDiagram,
       options: q.options,
       marks: q.marks,
       negativeMarks: q.negativeMarks,

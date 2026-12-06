@@ -20,7 +20,7 @@ import { resolveQuestionMarking } from "@/lib/scoring";
 
 export const maxDuration = 60;
 
-const MAX_PDF_BYTES = 4 * 1024 * 1024; // 4 MB safe under Vercel serverless limit
+const MAX_PDF_BYTES = 4 * 1024 * 1024;
 
 interface CachedExtractionPayload {
   questions: ExtractedQuestion[];
@@ -46,6 +46,9 @@ export async function POST(request: Request) {
 
   const examId = String(formData.get("examId") ?? "").trim();
   const rawText = String(formData.get("rawText") ?? "").trim();
+  const questionPageRange = String(
+    formData.get("questionPageRange") ?? ""
+  ).trim();
   const answerKeyText = String(formData.get("answerKeyText") ?? "").trim();
   const pdfFile = formData.get("pdf");
   const answerKeyPdf = formData.get("answerKeyPdf");
@@ -93,7 +96,7 @@ export async function POST(request: Request) {
   }
 
   const extractionCacheKey = hashAiInput(
-    `import_pyq_v2:${exam.id}:${exam.updatedAt.toISOString()}`,
+    `import_pyq_v3:${exam.id}:${exam.updatedAt.toISOString()}:${questionPageRange}`,
     pdfHashPayload
   );
 
@@ -123,11 +126,12 @@ export async function POST(request: Request) {
         defaultMarks: exam.marksPerCorrect,
         allowedTypes: exam.allowedQuestionTypes,
         pdfBuffer,
+        questionPageRange,
         rawText: rawText || undefined,
       });
       await setCachedAiResponse(
         extractionCacheKey,
-        "import_pyq_v2",
+        "import_pyq_v3",
         extractionResult
       );
     } catch (err) {
@@ -139,7 +143,6 @@ export async function POST(request: Request) {
 
   const extractedQuestions = extractionResult.questions;
 
-  // Priority: 1. pasted answerKeyText, 2. uploaded answerKeyPdf, 3. embedded answers from solved PDF
   const answerMap: Record<number, string> = parseAnswerKeyText(answerKeyText);
 
   if (answerKeyPdf instanceof File && answerKeyPdf.size > 0) {
@@ -251,6 +254,10 @@ export async function POST(request: Request) {
       topic: q.topic || "General",
       subtopic: q.subtopic ?? null,
       text: q.text,
+      imageUrl: null as string | null,
+      hasDiagram: Boolean(q.hasDiagram),
+      pdfPage: q.pdfPage ?? null,
+      diagramBox: q.diagramBox ?? null,
       options: normalizedOptions,
       correctAnswer: {
         type: "MCQ" as const,

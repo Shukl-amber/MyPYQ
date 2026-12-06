@@ -157,6 +157,8 @@ export const questions = pgTable(
     topic: text("topic").notNull().default("General"),
     subtopic: text("subtopic"),
     text: text("text").notNull(),
+    imageUrl: text("image_url"),
+    hasDiagram: boolean("has_diagram").notNull().default(false),
     options: jsonb("options").$type<QuestionOption[]>().notNull().default([]),
     correctAnswer: jsonb("correct_answer").$type<StoredAnswer>().notNull(),
     marks: real("marks").notNull().default(1),

@@ -68,6 +68,8 @@ async function TestPageContent({
       topic: questions.topic,
       subtopic: questions.subtopic,
       text: questions.text,
+      imageUrl: questions.imageUrl,
+      hasDiagram: questions.hasDiagram,
       options: questions.options,
       marks: questions.marks,
       negativeMarks: questions.negativeMarks,

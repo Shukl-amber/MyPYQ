@@ -62,6 +62,8 @@ export const SaveQuestionInputSchema = z.object({
   topic: z.string().trim().min(1).default("General"),
   subtopic: z.string().trim().nullable().optional(),
   text: z.string().trim().min(1, "Question text is required"),
+  imageUrl: z.string().max(1_500_000).nullable().optional(),
+  hasDiagram: z.boolean().default(false),
   options: z
     .array(
       z.object({
