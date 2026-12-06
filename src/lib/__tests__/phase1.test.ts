@@ -2,6 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument } from "pdf-lib";
 import { parseAnswerKeyText } from "../answer-key-parser";
+import {
+  buildMissedHtmlExport,
+  buildMissedJsonExport,
+} from "../attempt-export";
 import { decryptSecret, encryptSecret, maskApiKey } from "../crypto";
 import { parsePageRange, splitPdfPages } from "../pdf-chunker";
 import {
@@ -202,4 +206,80 @@ test("encryptSecret, decryptSecret, and maskApiKey round-trip securely", () => {
   assert.equal(encrypted.split(":").length, 3);
   assert.equal(decryptSecret(encrypted), sampleKey);
   assert.equal(maskApiKey(sampleKey), "AIza••••GhIj");
+});
+
+test("buildMissedJsonExport and buildMissedHtmlExport include only wrong & unanswered with KaTeX formulas", () => {
+  const meta = {
+    attemptId: "att-1",
+    examName: "AFCAT",
+    paperTitle: "AFCAT 2025",
+    status: "submitted",
+    score: 2,
+    maxScore: 9,
+    accuracyPct: 50,
+    totalTimeSeconds: 180,
+    correctCount: 1,
+    wrongCount: 1,
+    skippedCount: 1,
+  };
+  const items = [
+    {
+      id: "q1",
+      questionNumber: 1,
+      section: "English",
+      topic: "Synonyms",
+      text: "Right answer",
+      imageUrl: null,
+      options: [{ key: "A", text: "Yes" }],
+      correctAnswer: { type: "MCQ" as const, value: "A" },
+      selectedOption: { type: "MCQ" as const, value: "A" },
+      isCorrect: true,
+      marksAwarded: 3,
+      secondsSpent: 20,
+    },
+    {
+      id: "q2",
+      questionNumber: 2,
+      section: "Numerical",
+      topic: "Interest",
+      text: "Find $CI$ when $P = 6000$",
+      imageUrl: null,
+      options: [{ key: "A", text: "6150" }, { key: "B", text: "6000" }],
+      correctAnswer: { type: "MCQ" as const, value: "A" },
+      selectedOption: { type: "MCQ" as const, value: "B" },
+      isCorrect: false,
+      marksAwarded: -1,
+      secondsSpent: 65,
+      detailedExplanation: "Use $$CI = P\\left(1+\\frac{r}{100}\\right)^t - P$$",
+    },
+    {
+      id: "q3",
+      questionNumber: 3,
+      section: "English",
+      topic: "RC",
+      text: "**Passage / Directions:**\n\n> Full passage text here.",
+      imageUrl: null,
+      options: [{ key: "A", text: "Opt A" }],
+      correctAnswer: { type: "MCQ" as const, value: "A" },
+      selectedOption: null,
+      isCorrect: null,
+      marksAwarded: 0,
+      secondsSpent: 15,
+    },
+  ];
+
+  const json = JSON.parse(buildMissedJsonExport(meta, items));
+  assert.equal(json.missedCount, 2);
+  assert.deepEqual(
+    json.questions.map((q: { questionNumber: number }) => q.questionNumber),
+    [2, 3]
+  );
+  assert.equal(json.questions[0].status, "wrong");
+  assert.equal(json.questions[1].status, "unanswered");
+
+  const html = buildMissedHtmlExport(meta, items);
+  assert.equal(html.includes("Right answer"), false);
+  assert.equal(html.includes("Q2"), true);
+  assert.equal(html.includes("Full passage text here."), true);
+  assert.equal(html.includes("katex"), true);
 });

@@ -73,6 +73,7 @@ export const ExtractedChunkSchema = z.object({
     .array(
       z.object({
         id: z.string().min(1),
+        questionNumbers: z.array(z.number().int().positive()).optional().default([]),
         text: z.string().min(1),
       })
     )
@@ -103,9 +104,13 @@ const EXTRACTION_JSON_SCHEMA = {
         type: "object",
         properties: {
           id: { type: "string" },
+          questionNumbers: {
+            type: "array",
+            items: { type: "integer" },
+          },
           text: { type: "string" },
         },
-        required: ["id", "text"],
+        required: ["id", "questionNumbers", "text"],
       },
     },
     questions: {
@@ -205,7 +210,10 @@ TOKEN-EFFICIENCY & COMPLETENESS RULES:
 1. Read ALL columns (left, middle, right) top-to-bottom on EVERY page provided. Extract EVERY numbered question across ALL sections (English, Comprehension, General Awareness/GK, Numerical Ability, Reasoning, Core). Never skip or summarize.
 2. Preserve exact question numbers as integer "number" in ascending order.
 3. Assign "section" to the closest match from: ${JSON.stringify(sectionNames)}. Track headings as they change.
-4. SHARED PASSAGES (DO NOT REPEAT): For Reading Comprehension, Cloze Passage, or "Directions (X-Y)" blocks shared across multiple questions, put the passage text ONCE in "passages" with id "P1", "P2", etc., and set "passageId" on each referencing question instead of repeating the passage.
+4. SHARED PASSAGES (MANDATORY FULL VERBATIM TEXT): For any Reading Comprehension, Cloze Passage (with blanks like ____(1)____), Data Interpretation set, or "Directions (X-Y)" passage shared across questions:
+   - Copy the ENTIRE passage word-for-word (NEVER summarize, truncate, or omit any paragraph!) into "passages[]" ONCE with id "P1", "P2", etc.
+   - Populate "questionNumbers" with every question number that depends on that passage (e.g. [11, 12, 13, 14, 15]) AND set "passageId" on each of those questions.
+   - If a passage appears in this chunk with its questions starting in the next chunk, still emit the passage in "passages[]" with its "questionNumbers" from the Directions header.
 5. VISUAL / DIAGRAM QUESTIONS (DO NOT DESCRIBE IN LENGTH): If a question or its options rely on a diagram, Venn diagram, embedded/water-image figure, chart, or visual pattern:
    - DO NOT write ASCII art or long verbal descriptions of the figure.
    - Set "hasDiagram": true, "diagramPage": the 1-based page index within THIS PDF chunk (e.g. 1 or 2), and "diagramBox": [ymin, xmin, ymax, xmax] in 0-1000 normalized coordinates tightly enclosing the figure (and figure-only option images if options are pictures).
@@ -266,15 +274,19 @@ function chunkText(rawText: string, maxChars = 14000): string[] {
 
 function resolvePassagesAndPages(
   chunk: z.infer<typeof ExtractedChunkSchema>,
+  globalPassagesByQuestion: Map<number, string>,
   pageNumbers?: number[]
 ): ExtractedQuestion[] {
   const passageMap = new Map(chunk.passages.map((p) => [p.id, p.text]));
 
   return chunk.questions.map((q) => {
-    const passageText = q.passageId ? passageMap.get(q.passageId) : null;
+    const passageText =
+      (q.passageId ? passageMap.get(q.passageId) : null) ??
+      globalPassagesByQuestion.get(q.number) ??
+      null;
     const combinedText =
       passageText && !q.text.includes(passageText.slice(0, 40))
-        ? `> ${passageText.replace(/\n/g, "\n> ")}\n\n${q.text}`
+        ? `**Passage / Directions:**\n\n> ${passageText.replace(/\n+/g, "\n> ")}\n\n---\n\n${q.text}`
         : q.text;
 
     let pdfPage: number | null = null;
@@ -453,7 +465,19 @@ export async function extractQuestionsWithGemini(params: {
   }
 
   const embeddedAnswers: Record<number, string> = {};
+  const globalPassagesByQuestion = new Map<number, string>();
   const mergedByNumber = new Map<number, ExtractedQuestion>();
+
+  for (const { parsed } of collectedSets) {
+    for (const p of parsed.passages) {
+      for (const qNum of p.questionNumbers ?? []) {
+        const existingP = globalPassagesByQuestion.get(qNum);
+        if (!existingP || p.text.length > existingP.length) {
+          globalPassagesByQuestion.set(qNum, p.text);
+        }
+      }
+    }
+  }
 
   for (const { parsed, pageNumbers } of collectedSets) {
     for (const ak of parsed.answerKeyEntries) {
@@ -463,7 +487,11 @@ export async function extractQuestionsWithGemini(params: {
       }
     }
 
-    const resolvedQuestions = resolvePassagesAndPages(parsed, pageNumbers);
+    const resolvedQuestions = resolvePassagesAndPages(
+      parsed,
+      globalPassagesByQuestion,
+      pageNumbers
+    );
     for (const q of resolvedQuestions) {
       if (q.extractedAnswer && /^[A-E]$/i.test(q.extractedAnswer.trim())) {
         const clean = q.extractedAnswer.trim().toUpperCase();
@@ -547,3 +575,134 @@ export async function extractAnswerKeyFromPdf(
   }
   return map;
 }
+
+export interface MissedQuestionExplainInput {
+  questionId: string;
+  questionNumber: number;
+  section: string;
+  topic: string;
+  text: string;
+  imageUrl?: string | null;
+  options: Array<{ key: string; text: string }>;
+  correctAnswer: string;
+  userAnswer: string | null;
+}
+
+export interface GeneratedExplanationItem {
+  questionId: string;
+  shortExplanation: string;
+  detailedExplanation: string;
+}
+
+const EXPLAIN_BATCH_SCHEMA = {
+  type: "object",
+  properties: {
+    explanations: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          questionId: { type: "string" },
+          shortExplanation: { type: "string" },
+          detailedExplanation: { type: "string" },
+        },
+        required: ["questionId", "shortExplanation", "detailedExplanation"],
+      },
+    },
+  },
+  required: ["explanations"],
+} as const;
+
+export async function generateMissedExplanationsBatch(params: {
+  examName: string;
+  items: MissedQuestionExplainInput[];
+  apiKey?: string;
+}): Promise<GeneratedExplanationItem[]> {
+  if (params.items.length === 0) return [];
+  const ai = getClient(params.apiKey);
+
+  const parts: Array<
+    { text: string } | { inlineData: { mimeType: string; data: string } }
+  > = [];
+
+  const questionBlocks = params.items.map((item) => {
+    const opts = item.options
+      .map((o) => `  (${o.key}) ${o.text}`)
+      .join("\n");
+    return [
+      `questionId: ${item.questionId}`,
+      `Q${item.questionNumber} [${item.section} - ${item.topic}]`,
+      `Question: ${item.text}`,
+      opts ? `Options:\n${opts}` : "",
+      `Correct Answer: ${item.correctAnswer}`,
+      item.userAnswer
+        ? `Student's Wrong Answer: ${item.userAnswer}`
+        : `Student Status: Unanswered / Skipped`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  });
+
+  for (const item of params.items) {
+    if (item.imageUrl && item.imageUrl.startsWith("data:image/")) {
+      const match = /^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/.exec(
+        item.imageUrl
+      );
+      if (match) {
+        parts.push({ text: `Diagram for Q${item.questionNumber} (${item.questionId}):` });
+        parts.push({
+          inlineData: {
+            mimeType: match[1],
+            data: match[2],
+          },
+        });
+      }
+    }
+  }
+
+  parts.push({
+    text: `Generate clear, exam-ready explanations for these missed/unanswered ${params.examName} questions.
+
+For EACH item, return:
+- "questionId": exact matching ID
+- "shortExplanation": 1-2 crisp sentences stating the core takeaway/rule (Markdown + $...$ LaTeX).
+- "detailedExplanation": Full Markdown + LaTeX ($...$ inline, $$...$$ display) structured with:
+  1. **Key Formula / Concept:** exact formulas, identities, or grammar/factual rule
+  2. **Step-by-Step Solution:** numbered algebraic/logical steps arriving at the correct answer
+  3. **Common Trap / Quick Tip:** why the wrong option is a trap (or fast shortcut to solve in exam time).
+
+Questions:
+${questionBlocks.join("\n\n---\n\n")}`,
+  });
+
+  const response = await ai.models.generateContent({
+    model: DEFAULT_MODEL,
+    contents: [{ role: "user", parts }],
+    config: {
+      responseMimeType: "application/json",
+      responseJsonSchema: EXPLAIN_BATCH_SCHEMA,
+      temperature: 0.2,
+      maxOutputTokens: 65536,
+    },
+  });
+
+  const rawJson = response.text;
+  if (!rawJson) {
+    throw new Error("Gemini returned an empty explanation response.");
+  }
+
+  const parsed = z
+    .object({
+      explanations: z.array(
+        z.object({
+          questionId: z.string(),
+          shortExplanation: z.string(),
+          detailedExplanation: z.string(),
+        })
+      ),
+    })
+    .parse(JSON.parse(rawJson));
+
+  return parsed.explanations;
+}
+

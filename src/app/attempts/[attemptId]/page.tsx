@@ -81,6 +81,7 @@ async function AttemptScoreContent({
       questionNumber: q.questionNumber,
       section: q.section,
       topic: q.topic,
+      subtopic: q.subtopic,
       text: q.text,
       imageUrl: q.imageUrl,
       options: q.options,
@@ -89,6 +90,9 @@ async function AttemptScoreContent({
       isCorrect: ans?.isCorrect ?? null,
       marksAwarded: ans?.marksAwarded ?? 0,
       secondsSpent: ans?.secondsSpent ?? 0,
+      expectedSeconds: q.expectedSeconds,
+      shortExplanation: q.cachedExplanation,
+      detailedExplanation: q.cachedDetailedExplanation,
     };
   });
 
@@ -263,7 +267,22 @@ async function AttemptScoreContent({
         </div>
       </div>
 
-      <ScoreReviewClient items={items} />
+      <ScoreReviewClient
+        meta={{
+          attemptId: attempt.id,
+          examName: exam?.name ?? "Exam",
+          paperTitle: paper.title,
+          status: attempt.status,
+          score: attempt.score ?? 0,
+          maxScore: attempt.maxScore ?? 0,
+          accuracyPct: accuracy,
+          totalTimeSeconds: attempt.totalTimeSeconds,
+          correctCount: attempt.correctCount,
+          wrongCount: attempt.wrongCount,
+          skippedCount: attempt.skippedCount,
+        }}
+        items={items}
+      />
     </div>
   );
 }

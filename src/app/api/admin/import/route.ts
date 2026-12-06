@@ -96,7 +96,7 @@ export async function POST(request: Request) {
   }
 
   const extractionCacheKey = hashAiInput(
-    `import_pyq_v3:${exam.id}:${exam.updatedAt.toISOString()}:${questionPageRange}`,
+    `import_pyq_v4:${exam.id}:${exam.updatedAt.toISOString()}:${questionPageRange}`,
     pdfHashPayload
   );
 
@@ -130,7 +130,7 @@ export async function POST(request: Request) {
       keyUsed = run.keyUsed;
       await setCachedAiResponse(
         extractionCacheKey,
-        "import_pyq_v3",
+        "import_pyq_v4",
         extractionResult
       );
     } catch (err) {
