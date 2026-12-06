@@ -6,6 +6,11 @@ import {
   buildMissedHtmlExport,
   buildMissedJsonExport,
 } from "../attempt-export";
+import {
+  computeGroupHash,
+  computeQuestionHash,
+  splitPassageAndStem,
+} from "../bank-hash";
 import { decryptSecret, encryptSecret, maskApiKey } from "../crypto";
 import { parsePageRange, splitPdfPages } from "../pdf-chunker";
 import {
@@ -282,4 +287,36 @@ test("buildMissedJsonExport and buildMissedHtmlExport include only wrong & unans
   assert.equal(html.includes("Q2"), true);
   assert.equal(html.includes("Full passage text here."), true);
   assert.equal(html.includes("katex"), true);
+});
+
+test("bank-hash splits embedded passages cleanly and produces stable deduplication hashes", () => {
+  const combined = `**Passage / Directions:**\n\n> Zero evolved in India.\n> Brahmagupta formalized it.\n\n---\n\nWho formalized zero?`;
+  const split = splitPassageAndStem(combined);
+  assert.equal(
+    split.passageText,
+    "Zero evolved in India.\nBrahmagupta formalized it."
+  );
+  assert.equal(split.stemText, "Who formalized zero?");
+
+  const h1 = computeQuestionHash({
+    examId: "ex-1",
+    stemText: "Who formalized zero?",
+    options: [
+      { key: "A", text: "Brahmagupta" },
+      { key: "B", text: "Euclid" },
+    ],
+  });
+  const h2 = computeQuestionHash({
+    examId: "ex-1",
+    stemText: "  who   formalized zero? ",
+    options: [
+      { key: "A", text: "brahmagupta" },
+      { key: "B", text: "Euclid " },
+    ],
+  });
+  assert.equal(h1, h2);
+
+  const g1 = computeGroupHash("ex-1", "Zero evolved in India.");
+  const g2 = computeGroupHash("ex-1", "  zero   evolved in India. ");
+  assert.equal(g1, g2);
 });

@@ -32,6 +32,9 @@ export interface TestQuestion {
   section: string;
   topic: string;
   subtopic: string | null;
+  passageText?: string | null;
+  orderInGroup?: number | null;
+  groupId?: string | null;
   text: string;
   imageUrl: string | null;
   hasDiagram: boolean;
@@ -762,6 +765,17 @@ export function TestTakerClient({
 
           <div className="flex-1 px-6 py-5 space-y-6">
             <div className="text-slate-900 text-[15px] leading-relaxed space-y-3">
+              {currentQuestion.passageText && (
+                <div className="rounded-xl border-l-4 border-indigo-400 bg-indigo-50/50 p-4 text-sm text-slate-800">
+                  <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-indigo-700">
+                    Passage / Directions
+                  </div>
+                  <MathMarkdown
+                    content={currentQuestion.passageText}
+                    className="text-sm"
+                  />
+                </div>
+              )}
               <MathMarkdown content={currentQuestion.text} />
               {currentQuestion.imageUrl && (
                 <div className="rounded-xl border border-slate-200 bg-white p-2 inline-block max-w-full">

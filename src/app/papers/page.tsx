@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { FileUp } from "lucide-react";
+import { FileUp, Shuffle } from "lucide-react";
 import { db } from "@/db";
 import { attempts, exams, papers } from "@/db/schema";
 import { ensureSeeded } from "@/db/seed";
@@ -74,15 +74,24 @@ async function PapersContent({
             Select any paper to configure duration and start a timed mock exam.
           </p>
         </div>
-        {isAdmin && (
+        <div className="flex flex-wrap gap-2">
           <Link
-            href="/admin/import"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            href="/papers/assemble"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100"
           >
-            <FileUp className="h-4 w-4" />
-            Import PYQ
+            <Shuffle className="h-4 w-4" />
+            Assemble from Bank
           </Link>
-        )}
+          {isAdmin && (
+            <Link
+              href="/admin/import"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            >
+              <FileUp className="h-4 w-4" />
+              Import PYQ
+            </Link>
+          )}
+        </div>
       </div>
 
       <PapersClient

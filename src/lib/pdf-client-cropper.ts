@@ -94,11 +94,12 @@ export async function loadPdfHelper(file: File): Promise<LoadedPdfHelper> {
       return null;
     }
 
-    const pad = 12; // 1.2% margin in 0..1000 space
-    const ymin = Math.max(0, Math.min(rawYmin, rawYmax) - pad);
-    const ymax = Math.min(1000, Math.max(rawYmin, rawYmax) + pad);
-    const xmin = Math.max(0, Math.min(rawXmin, rawXmax) - pad);
-    const xmax = Math.min(1000, Math.max(rawXmin, rawXmax) + pad);
+    const padX = 28; // generous horizontal margin so column-edge figures never clip
+    const padY = 18;
+    const ymin = Math.max(0, Math.min(rawYmin, rawYmax) - padY);
+    const ymax = Math.min(1000, Math.max(rawYmin, rawYmax) + padY);
+    const xmin = Math.max(0, Math.min(rawXmin, rawXmax) - padX);
+    const xmax = Math.min(1000, Math.max(rawXmin, rawXmax) + padX);
 
     if (ymax - ymin < 10 || xmax - xmin < 10) return null;
 

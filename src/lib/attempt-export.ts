@@ -10,6 +10,7 @@ export interface ExportableQuestionItem {
   section: string;
   topic: string;
   subtopic?: string | null;
+  passageText?: string | null;
   text: string;
   imageUrl: string | null;
   options: QuestionOption[];
@@ -157,6 +158,7 @@ export function buildMissedJsonExport(
       topic: q.topic,
       subtopic: q.subtopic ?? null,
       status: q.isCorrect === false ? "wrong" : "unanswered",
+      passageText: q.passageText ?? null,
       questionText: q.text,
       imageUrl: q.imageUrl,
       options: q.options,
@@ -218,6 +220,10 @@ export function buildMissedHtmlExport(
           ? `<div class="solution"><div class="solution-title">Takeaway</div>${renderMarkdownMathToHtml(q.shortExplanation)}</div>`
           : "";
 
+      const passageHtml = q.passageText
+        ? `<blockquote class="passage"><strong>Passage / Directions:</strong><br/>${renderMarkdownMathToHtml(q.passageText)}</blockquote>`
+        : "";
+
       return `<article class="card">
         <div class="card-head">
           <div>
@@ -229,6 +235,7 @@ export function buildMissedHtmlExport(
             <span class="time">Time: ${formatDuration(q.secondsSpent)}${q.expectedSeconds ? ` / ${formatDuration(q.expectedSeconds)}` : ""}</span>
           </div>
         </div>
+        ${passageHtml}
         <div class="stem">${renderMarkdownMathToHtml(q.text)}</div>
         ${imgHtml}
         <div class="options">${optionsHtml}</div>

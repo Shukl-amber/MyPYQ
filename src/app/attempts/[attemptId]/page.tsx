@@ -82,6 +82,7 @@ async function AttemptScoreContent({
       section: q.section,
       topic: q.topic,
       subtopic: q.subtopic,
+      passageText: q.passageText,
       text: q.text,
       imageUrl: q.imageUrl,
       options: q.options,

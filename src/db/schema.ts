@@ -14,6 +14,7 @@ import { relations } from "drizzle-orm";
 export type UserRole = "admin" | "member";
 export type QuestionType = "MCQ" | "MSQ" | "NAT";
 export type PaperSource = "real" | "generated";
+export type PaperType = "real_pyq" | "bank_assembled" | "ai_generated";
 export type PaperStatus = "draft" | "published";
 export type AttemptStatus = "in_progress" | "submitted" | "timed_out";
 export type ConfidenceLevel = "low" | "medium" | "high";
@@ -128,6 +129,11 @@ export const papers = pgTable(
     title: text("title").notNull(),
     year: integer("year"),
     source: text("source").$type<PaperSource>().notNull().default("real"),
+    paperType: text("paper_type")
+      .$type<PaperType>()
+      .notNull()
+      .default("real_pyq"),
+    assemblyConfig: jsonb("assembly_config").$type<Record<string, unknown> | null>(),
     status: text("status").$type<PaperStatus>().notNull().default("published"),
     totalQuestions: integer("total_questions").notNull().default(0),
     createdBy: text("created_by").references(() => users.id, {
@@ -143,6 +149,85 @@ export const papers = pgTable(
   (t) => [index("papers_exam_id_idx").on(t.examId)]
 );
 
+export const questionGroups = pgTable(
+  "question_groups",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    examId: text("exam_id")
+      .notNull()
+      .references(() => exams.id, { onDelete: "cascade" }),
+    section: text("section").notNull(),
+    topic: text("topic").notNull().default("General"),
+    title: text("title"),
+    passageText: text("passage_text").notNull(),
+    imageUrl: text("image_url"),
+    source: text("source").$type<PaperSource>().notNull().default("real"),
+    contentHash: text("content_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("question_groups_exam_hash_idx").on(t.examId, t.contentHash),
+    index("question_groups_exam_id_idx").on(t.examId),
+  ]
+);
+
+export const bankQuestions = pgTable(
+  "bank_questions",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    examId: text("exam_id")
+      .notNull()
+      .references(() => exams.id, { onDelete: "cascade" }),
+    groupId: text("group_id").references(() => questionGroups.id, {
+      onDelete: "set null",
+    }),
+    orderInGroup: integer("order_in_group"),
+    section: text("section").notNull(),
+    topic: text("topic").notNull().default("General"),
+    subtopic: text("subtopic"),
+    text: text("text").notNull(),
+    imageUrl: text("image_url"),
+    hasDiagram: boolean("has_diagram").notNull().default(false),
+    options: jsonb("options").$type<QuestionOption[]>().notNull().default([]),
+    correctAnswer: jsonb("correct_answer").$type<StoredAnswer>().notNull(),
+    marks: real("marks").notNull().default(1),
+    negativeMarks: real("negative_marks"),
+    expectedSeconds: integer("expected_seconds").notNull().default(90),
+    type: text("type").$type<QuestionType>().notNull().default("MCQ"),
+    source: text("source").$type<PaperSource>().notNull().default("real"),
+    contentHash: text("content_hash").notNull(),
+    cachedExplanation: text("cached_explanation"),
+    cachedDetailedExplanation: text("cached_detailed_explanation"),
+    createdBy: text("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("bank_questions_exam_hash_idx").on(t.examId, t.contentHash),
+    index("bank_questions_exam_section_topic_idx").on(
+      t.examId,
+      t.section,
+      t.topic
+    ),
+    index("bank_questions_group_id_idx").on(t.groupId),
+  ]
+);
+
 export const questions = pgTable(
   "questions",
   {
@@ -152,6 +237,15 @@ export const questions = pgTable(
     paperId: text("paper_id")
       .notNull()
       .references(() => papers.id, { onDelete: "cascade" }),
+    bankQuestionId: text("bank_question_id").references(
+      () => bankQuestions.id,
+      { onDelete: "set null" }
+    ),
+    groupId: text("group_id").references(() => questionGroups.id, {
+      onDelete: "set null",
+    }),
+    orderInGroup: integer("order_in_group"),
+    passageText: text("passage_text"),
     questionNumber: integer("question_number").notNull(),
     section: text("section").notNull(),
     topic: text("topic").notNull().default("General"),

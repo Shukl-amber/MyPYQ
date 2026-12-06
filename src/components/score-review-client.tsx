@@ -31,6 +31,7 @@ export interface ScoreQuestionItem {
   section: string;
   topic: string;
   subtopic: string | null;
+  passageText?: string | null;
   text: string;
   imageUrl: string | null;
   options: QuestionOption[];
@@ -384,6 +385,17 @@ export function ScoreReviewClient({
                 {isOpen && (
                   <div className="border-t border-slate-100 bg-slate-50/60 px-6 py-4 space-y-3">
                     <div className="text-sm text-slate-900 space-y-2">
+                      {item.passageText && (
+                        <div className="rounded-xl border-l-4 border-indigo-400 bg-indigo-50/50 p-3 text-xs text-slate-800">
+                          <div className="mb-1 text-[10px] font-bold uppercase tracking-wide text-indigo-700">
+                            Passage / Directions
+                          </div>
+                          <MathMarkdown
+                            content={item.passageText}
+                            className="text-xs"
+                          />
+                        </div>
+                      )}
                       <MathMarkdown content={item.text} />
                       {item.imageUrl && (
                         <div className="rounded-xl border border-slate-200 bg-white p-2 inline-block max-w-full">

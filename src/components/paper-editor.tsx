@@ -29,6 +29,8 @@ export interface EditableQuestion {
   section: string;
   topic: string;
   subtopic: string | null;
+  passageText?: string | null;
+  orderInGroup?: number | null;
   text: string;
   imageUrl?: string | null;
   hasDiagram?: boolean;
@@ -286,6 +288,8 @@ export function PaperEditor({
           section: q.section.trim() || "General",
           topic: q.topic.trim() || "General",
           subtopic: q.subtopic?.trim() || null,
+          passageText: q.passageText?.trim() || null,
+          orderInGroup: q.orderInGroup ?? null,
           text: q.text,
           imageUrl: q.imageUrl ?? null,
           hasDiagram: Boolean(q.hasDiagram || q.imageUrl),
@@ -751,6 +755,26 @@ export function PaperEditor({
                 </div>
               )}
 
+              {q.passageText !== undefined && (
+                <div>
+                  <label className="block text-[11px] font-medium text-indigo-700">
+                    Shared Passage / Directions (optional — questions with the
+                    same passage auto-group)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={q.passageText ?? ""}
+                    onChange={(e) =>
+                      updateQuestion(idx, {
+                        passageText: e.target.value || null,
+                      })
+                    }
+                    placeholder="Optional reading passage or shared DI context..."
+                    className="mt-1 w-full rounded-lg border border-indigo-200 bg-indigo-50/30 p-2.5 font-mono text-xs leading-relaxed"
+                  />
+                </div>
+              )}
+
               <div
                 className={`grid gap-4 ${
                   showPreview ? "lg:grid-cols-2" : "grid-cols-1"
@@ -775,6 +799,11 @@ export function PaperEditor({
                     <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">
                       Rendered Preview
                     </div>
+                    {q.passageText && (
+                      <div className="mb-2 rounded-lg border-l-4 border-indigo-400 bg-indigo-50/60 p-2.5 text-xs text-slate-800">
+                        <MathMarkdown content={q.passageText} className="text-xs" />
+                      </div>
+                    )}
                     <MathMarkdown content={q.text} className="text-sm" />
                   </div>
                 )}

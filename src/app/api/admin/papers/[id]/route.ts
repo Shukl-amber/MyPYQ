@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { exams, papers, questions } from "@/db/schema";
 import { getApiAdmin } from "@/lib/session";
 import { SavePaperInputSchema } from "@/lib/validators";
+import { upsertQuestionIntoBank } from "@/lib/question-bank";
 
 export async function GET(
   _request: Request,
@@ -84,7 +85,6 @@ export async function PATCH(
     return NextResponse.json({ error: "Paper not found" }, { status: 404 });
   }
 
-  // Replace questions cleanly if no active attempts, or update in place by ID when present
   const existingQuestions = await db
     .select({ id: questions.id })
     .from(questions)
@@ -101,15 +101,40 @@ export async function PATCH(
   }
 
   for (const q of data.questions) {
+    const synced = await upsertQuestionIntoBank({
+      examId: data.examId,
+      section: q.section,
+      topic: q.topic,
+      subtopic: q.subtopic ?? null,
+      text: q.text,
+      passageText: q.passageText ?? null,
+      groupId: q.groupId ?? null,
+      orderInGroup: q.orderInGroup ?? null,
+      imageUrl: q.imageUrl ?? null,
+      hasDiagram: q.hasDiagram ?? false,
+      options: q.options,
+      correctAnswer: q.correctAnswer,
+      marks: q.marks,
+      negativeMarks: q.negativeMarks ?? null,
+      expectedSeconds: q.expectedSeconds,
+      type: q.type,
+      source: data.source,
+      createdBy: authResult.user.id,
+    });
+
     if (q.id) {
       await db
         .update(questions)
         .set({
+          bankQuestionId: synced.bankQuestionId,
+          groupId: synced.groupId,
+          orderInGroup: synced.orderInGroup,
+          passageText: synced.passageText,
           questionNumber: q.questionNumber,
           section: q.section,
           topic: q.topic,
           subtopic: q.subtopic ?? null,
-          text: q.text,
+          text: synced.stemText,
           imageUrl: q.imageUrl ?? null,
           hasDiagram: q.hasDiagram ?? false,
           options: q.options,
@@ -125,11 +150,15 @@ export async function PATCH(
     } else {
       await db.insert(questions).values({
         paperId: id,
+        bankQuestionId: synced.bankQuestionId,
+        groupId: synced.groupId,
+        orderInGroup: synced.orderInGroup,
+        passageText: synced.passageText,
         questionNumber: q.questionNumber,
         section: q.section,
         topic: q.topic,
         subtopic: q.subtopic ?? null,
-        text: q.text,
+        text: synced.stemText,
         imageUrl: q.imageUrl ?? null,
         hasDiagram: q.hasDiagram ?? false,
         options: q.options,

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { BookOpen, FileUp, KeyRound, LayoutDashboard, ShieldCheck, SlidersHorizontal, LogOut } from "lucide-react";
+import { BookOpen, Database, FileUp, KeyRound, LayoutDashboard, ShieldCheck, Shuffle, SlidersHorizontal, LogOut } from "lucide-react";
 import { signOut } from "@/lib/auth";
 import { getCurrentUser } from "@/lib/session";
 import { getAiUsageSummary } from "@/lib/ai-guard";
@@ -31,6 +31,20 @@ async function NavUserBar() {
         >
           <BookOpen className="h-4 w-4" />
           <span>Papers</span>
+        </Link>
+        <Link
+          href="/bank"
+          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+        >
+          <Database className="h-4 w-4" />
+          <span>Bank</span>
+        </Link>
+        <Link
+          href="/papers/assemble"
+          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-emerald-700 hover:bg-emerald-50"
+        >
+          <Shuffle className="h-4 w-4" />
+          <span>Assemble</span>
         </Link>
         {user.role === "admin" && (
           <>

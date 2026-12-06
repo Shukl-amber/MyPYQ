@@ -96,7 +96,7 @@ export async function POST(request: Request) {
   }
 
   const extractionCacheKey = hashAiInput(
-    `import_pyq_v4:${exam.id}:${exam.updatedAt.toISOString()}:${questionPageRange}`,
+    `import_pyq_v5:${exam.id}:${exam.updatedAt.toISOString()}:${questionPageRange}`,
     pdfHashPayload
   );
 
@@ -130,7 +130,7 @@ export async function POST(request: Request) {
       keyUsed = run.keyUsed;
       await setCachedAiResponse(
         extractionCacheKey,
-        "import_pyq_v4",
+        "import_pyq_v5",
         extractionResult
       );
     } catch (err) {
@@ -264,6 +264,8 @@ export async function POST(request: Request) {
       section: sectionCfg?.name ?? q.section,
       topic: q.topic || "General",
       subtopic: q.subtopic ?? null,
+      passageText: q.passageText ?? null,
+      orderInGroup: q.orderInGroup ?? null,
       text: q.text,
       imageUrl: null as string | null,
       hasDiagram: Boolean(q.hasDiagram),

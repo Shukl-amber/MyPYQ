@@ -46,6 +46,8 @@ async function EditPaperContent({
     section: q.section,
     topic: q.topic,
     subtopic: q.subtopic,
+    passageText: q.passageText,
+    orderInGroup: q.orderInGroup,
     text: q.text,
     imageUrl: q.imageUrl,
     hasDiagram: q.hasDiagram,

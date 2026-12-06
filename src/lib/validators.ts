@@ -57,6 +57,10 @@ export const StoredUserResponseSchema = z.discriminatedUnion("type", [
 
 export const SaveQuestionInputSchema = z.object({
   id: z.string().optional(),
+  bankQuestionId: z.string().nullable().optional(),
+  groupId: z.string().nullable().optional(),
+  orderInGroup: z.number().int().positive().nullable().optional(),
+  passageText: z.string().nullable().optional(),
   questionNumber: z.number().int().positive(),
   section: z.string().trim().min(1),
   topic: z.string().trim().min(1).default("General"),
@@ -90,6 +94,20 @@ export const SavePaperInputSchema = z.object({
   questions: z
     .array(SaveQuestionInputSchema)
     .min(1, "At least one question is required"),
+});
+
+export const AssemblePaperInputSchema = z.object({
+  examId: z.string().min(1, "Exam profile is required"),
+  title: z.string().trim().max(160).optional(),
+  mode: z.enum(["blueprint", "custom"]).default("blueprint"),
+  totalQuestions: z.number().int().min(1).max(300).optional(),
+  sections: z.array(z.string().trim().min(1)).optional(),
+  topics: z.array(z.string().trim().min(1)).optional(),
+  source: z.enum(["both", "real", "generated"]).default("both"),
+  difficulty: z.enum(["all", "fast", "medium", "hard"]).default("all"),
+  includeDiagrams: z.boolean().default(true),
+  excludeAttempted: z.boolean().default(true),
+  allowFallbackRepeats: z.boolean().default(true),
 });
 
 export function slugify(input: string): string {

@@ -93,6 +93,8 @@ export const ExtractedChunkSchema = z.object({
 
 export type ExtractedQuestion = z.infer<typeof ExtractedQuestionSchema> & {
   pdfPage?: number | null;
+  passageText?: string | null;
+  orderInGroup?: number | null;
 };
 
 const EXTRACTION_JSON_SCHEMA = {
@@ -216,7 +218,8 @@ TOKEN-EFFICIENCY & COMPLETENESS RULES:
    - If a passage appears in this chunk with its questions starting in the next chunk, still emit the passage in "passages[]" with its "questionNumbers" from the Directions header.
 5. VISUAL / DIAGRAM QUESTIONS (DO NOT DESCRIBE IN LENGTH): If a question or its options rely on a diagram, Venn diagram, embedded/water-image figure, chart, or visual pattern:
    - DO NOT write ASCII art or long verbal descriptions of the figure.
-   - Set "hasDiagram": true, "diagramPage": the 1-based page index within THIS PDF chunk (e.g. 1 or 2), and "diagramBox": [ymin, xmin, ymax, xmax] in 0-1000 normalized coordinates tightly enclosing the figure (and figure-only option images if options are pictures).
+   - Set "hasDiagram": true, "diagramPage": the 1-based page index within THIS PDF chunk (e.g. 1 or 2).
+   - Set "diagramBox": [ymin, xmin, ymax, xmax] in 0-1000 normalized coordinates. CRITICAL: the box MUST enclose the ENTIRE visual block of the question — from the question number/prompt figure at the top (e.g., figure (X), embedded target shape, or main diagram) ALL the way down to include ALL figure-based options (a)-(d), spanning the FULL width of that column so nothing on the left/right/top is clipped!
    - Keep option "text" concise (e.g., "See figure (a)" if options are purely visual images).
    - Set "uncertain": false if the text + diagramBox are clear; set "uncertain": true only if a text/math part is genuinely unreadable or cut off.
 6. SOLUTIONS / ANSWER KEY PAGES: If pages contain "Answer Key and Solutions", DO NOT create questions from explanations. Put (number, answer) pairs in "answerKeyEntries" instead.
@@ -274,20 +277,33 @@ function chunkText(rawText: string, maxChars = 14000): string[] {
 
 function resolvePassagesAndPages(
   chunk: z.infer<typeof ExtractedChunkSchema>,
-  globalPassagesByQuestion: Map<number, string>,
+  globalPassagesByQuestion: Map<number, { text: string; orderInGroup: number }>,
   pageNumbers?: number[]
 ): ExtractedQuestion[] {
-  const passageMap = new Map(chunk.passages.map((p) => [p.id, p.text]));
+  const passageMap = new Map(chunk.passages.map((p) => [p.id, p]));
+  const localOrderCounter = new Map<string, number>();
 
   return chunk.questions.map((q) => {
-    const passageText =
-      (q.passageId ? passageMap.get(q.passageId) : null) ??
-      globalPassagesByQuestion.get(q.number) ??
-      null;
-    const combinedText =
-      passageText && !q.text.includes(passageText.slice(0, 40))
-        ? `**Passage / Directions:**\n\n> ${passageText.replace(/\n+/g, "\n> ")}\n\n---\n\n${q.text}`
-        : q.text;
+    const localPassage = q.passageId ? passageMap.get(q.passageId) : null;
+    const globalPassage = globalPassagesByQuestion.get(q.number);
+
+    let passageText: string | null = null;
+    let orderInGroup: number | null = null;
+
+    if (localPassage) {
+      passageText = localPassage.text;
+      const idxInList = (localPassage.questionNumbers ?? []).indexOf(q.number);
+      if (idxInList >= 0) {
+        orderInGroup = idxInList + 1;
+      } else {
+        const nextOrder = (localOrderCounter.get(localPassage.id) ?? 0) + 1;
+        localOrderCounter.set(localPassage.id, nextOrder);
+        orderInGroup = nextOrder;
+      }
+    } else if (globalPassage) {
+      passageText = globalPassage.text;
+      orderInGroup = globalPassage.orderInGroup;
+    }
 
     let pdfPage: number | null = null;
     if (pageNumbers && pageNumbers.length > 0) {
@@ -304,7 +320,8 @@ function resolvePassagesAndPages(
 
     return {
       ...q,
-      text: combinedText,
+      passageText,
+      orderInGroup,
       pdfPage,
     };
   });
@@ -465,15 +482,23 @@ export async function extractQuestionsWithGemini(params: {
   }
 
   const embeddedAnswers: Record<number, string> = {};
-  const globalPassagesByQuestion = new Map<number, string>();
+  const globalPassagesByQuestion = new Map<
+    number,
+    { text: string; orderInGroup: number }
+  >();
   const mergedByNumber = new Map<number, ExtractedQuestion>();
 
   for (const { parsed } of collectedSets) {
     for (const p of parsed.passages) {
-      for (const qNum of p.questionNumbers ?? []) {
+      const qNums = p.questionNumbers ?? [];
+      for (let i = 0; i < qNums.length; i++) {
+        const qNum = qNums[i];
         const existingP = globalPassagesByQuestion.get(qNum);
-        if (!existingP || p.text.length > existingP.length) {
-          globalPassagesByQuestion.set(qNum, p.text);
+        if (!existingP || p.text.length > existingP.text.length) {
+          globalPassagesByQuestion.set(qNum, {
+            text: p.text,
+            orderInGroup: i + 1,
+          });
         }
       }
     }

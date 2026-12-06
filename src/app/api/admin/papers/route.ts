@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { exams, papers, questions } from "@/db/schema";
 import { getApiAdmin } from "@/lib/session";
 import { SavePaperInputSchema } from "@/lib/validators";
+import { upsertQuestionIntoBank } from "@/lib/question-bank";
 
 export async function POST(request: Request) {
   const authResult = await getApiAdmin();
@@ -41,31 +42,60 @@ export async function POST(request: Request) {
       title: data.title,
       year: data.year ?? null,
       source: data.source,
+      paperType: data.source === "real" ? "real_pyq" : "ai_generated",
       status: data.status,
       totalQuestions: data.questions.length,
       createdBy: authResult.user.id,
     })
     .returning();
 
-  const questionRows = data.questions.map((q) => ({
-    paperId: createdPaper.id,
-    questionNumber: q.questionNumber,
-    section: q.section,
-    topic: q.topic,
-    subtopic: q.subtopic ?? null,
-    text: q.text,
-    imageUrl: q.imageUrl ?? null,
-    hasDiagram: q.hasDiagram ?? false,
-    options: q.options,
-    correctAnswer: q.correctAnswer,
-    marks: q.marks,
-    negativeMarks: q.negativeMarks ?? null,
-    expectedSeconds: q.expectedSeconds,
-    type: q.type,
-    uncertain: q.uncertain,
-    uncertaintyReason: q.uncertaintyReason ?? null,
-    sourceType: data.source,
-  }));
+  const questionRows = [];
+  for (const q of data.questions) {
+    const synced = await upsertQuestionIntoBank({
+      examId: data.examId,
+      section: q.section,
+      topic: q.topic,
+      subtopic: q.subtopic ?? null,
+      text: q.text,
+      passageText: q.passageText ?? null,
+      groupId: q.groupId ?? null,
+      orderInGroup: q.orderInGroup ?? null,
+      imageUrl: q.imageUrl ?? null,
+      hasDiagram: q.hasDiagram ?? false,
+      options: q.options,
+      correctAnswer: q.correctAnswer,
+      marks: q.marks,
+      negativeMarks: q.negativeMarks ?? null,
+      expectedSeconds: q.expectedSeconds,
+      type: q.type,
+      source: data.source,
+      createdBy: authResult.user.id,
+    });
+
+    questionRows.push({
+      paperId: createdPaper.id,
+      bankQuestionId: synced.bankQuestionId,
+      groupId: synced.groupId,
+      orderInGroup: synced.orderInGroup,
+      passageText: synced.passageText,
+      questionNumber: q.questionNumber,
+      section: q.section,
+      topic: q.topic,
+      subtopic: q.subtopic ?? null,
+      text: synced.stemText,
+      imageUrl: q.imageUrl ?? null,
+      hasDiagram: q.hasDiagram ?? false,
+      options: q.options,
+      correctAnswer: q.correctAnswer,
+      marks: q.marks,
+      negativeMarks: q.negativeMarks ?? null,
+      expectedSeconds: q.expectedSeconds,
+      type: q.type,
+      uncertain: q.uncertain,
+      uncertaintyReason: q.uncertaintyReason ?? null,
+      sourceType: data.source,
+    });
+  }
 
   await db.insert(questions).values(questionRows);
 

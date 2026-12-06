@@ -4,6 +4,7 @@ import { db } from "@/db";
 import {
   attemptAnswers,
   attempts,
+  bankQuestions,
   exams,
   papers,
   questions,
@@ -90,6 +91,10 @@ export async function POST(
     return !ans || ans.isCorrect !== true;
   });
 
+  const bankIdByQuestionId = new Map(
+    missedQuestions.map((q) => [q.id, q.bankQuestionId])
+  );
+
   const explanationsMap: Record<
     string,
     { shortExplanation: string | null; detailedExplanation: string }
@@ -110,7 +115,9 @@ export async function POST(
         questionNumber: q.questionNumber,
         section: q.section,
         topic: q.topic,
-        text: q.text,
+        text: q.passageText
+          ? `Passage:\n${q.passageText}\n\nQuestion:\n${q.text}`
+          : q.text,
         imageUrl: q.imageUrl,
         options: q.options,
         correctAnswer: formatStoredAnswer(q.correctAnswer),
@@ -159,6 +166,17 @@ export async function POST(
                     cachedDetailedExplanation: item.detailedExplanation,
                   })
                   .where(eq(questions.id, item.questionId));
+                const bankId = bankIdByQuestionId.get(item.questionId);
+                if (bankId) {
+                  await db
+                    .update(bankQuestions)
+                    .set({
+                      cachedExplanation: item.shortExplanation,
+                      cachedDetailedExplanation: item.detailedExplanation,
+                      updatedAt: new Date(),
+                    })
+                    .where(eq(bankQuestions.id, bankId));
+                }
               }
             }
           }
