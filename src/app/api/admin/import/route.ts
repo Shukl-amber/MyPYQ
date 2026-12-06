@@ -4,12 +4,12 @@ import { db } from "@/db";
 import { exams } from "@/db/schema";
 import { getApiAdmin } from "@/lib/session";
 import {
-  consumeAiQuota,
   getAiUsageSummary,
   getCachedAiResponse,
   hashAiInput,
   setCachedAiResponse,
 } from "@/lib/ai-guard";
+import { AiQuotaError, runWithGeminiKey } from "@/lib/ai-keys";
 import {
   extractAnswerKeyFromPdf,
   extractQuestionsWithGemini,
@@ -103,38 +103,40 @@ export async function POST(request: Request) {
   let extractionResult =
     await getCachedAiResponse<CachedExtractionPayload>(extractionCacheKey);
   let usedCache = Boolean(extractionResult);
+  let keyUsed: { source: "personal" | "shared" | "cache"; label: string } = {
+    source: "cache",
+    label: "AI Cache",
+  };
 
   if (!extractionResult) {
-    const quota = await consumeAiQuota(
-      authResult.user.id,
-      authResult.user.dailyAiLimit,
-      "import_pyq"
-    );
-    if (!quota.ok) {
-      return NextResponse.json(
-        {
-          error: `Daily AI limit reached (${quota.used}/${quota.limit}). Try again tomorrow or adjust limit.`,
-        },
-        { status: 429 }
-      );
-    }
-
     try {
-      extractionResult = await extractQuestionsWithGemini({
-        examName: exam.name,
-        sections: exam.sections,
-        defaultMarks: exam.marksPerCorrect,
-        allowedTypes: exam.allowedQuestionTypes,
-        pdfBuffer,
-        questionPageRange,
-        rawText: rawText || undefined,
+      const run = await runWithGeminiKey({
+        userId: authResult.user.id,
+        dailyAiLimit: authResult.user.dailyAiLimit,
+        action: "import_pyq",
+        fn: (apiKey) =>
+          extractQuestionsWithGemini({
+            examName: exam.name,
+            sections: exam.sections,
+            defaultMarks: exam.marksPerCorrect,
+            allowedTypes: exam.allowedQuestionTypes,
+            pdfBuffer,
+            questionPageRange,
+            rawText: rawText || undefined,
+            apiKey,
+          }),
       });
+      extractionResult = run.result;
+      keyUsed = run.keyUsed;
       await setCachedAiResponse(
         extractionCacheKey,
         "import_pyq_v3",
         extractionResult
       );
     } catch (err) {
+      if (err instanceof AiQuotaError) {
+        return NextResponse.json({ error: err.message }, { status: err.status });
+      }
       const msg =
         err instanceof Error ? err.message : "Failed to parse PYQ with Gemini.";
       return NextResponse.json({ error: msg }, { status: 500 });
@@ -158,22 +160,31 @@ export async function POST(request: Request) {
       await getCachedAiResponse<Record<number, string>>(akCacheKey);
 
     if (!pdfAnswers) {
-      const quota = await consumeAiQuota(
-        authResult.user.id,
-        authResult.user.dailyAiLimit,
-        "import_answer_key"
-      );
-      if (!quota.ok) {
-        return NextResponse.json(
-          {
-            error: `Daily AI limit reached (${quota.used}/${quota.limit}) while parsing answer key PDF.`,
-          },
-          { status: 429 }
-        );
+      try {
+        const run = await runWithGeminiKey({
+          userId: authResult.user.id,
+          dailyAiLimit: authResult.user.dailyAiLimit,
+          action: "import_answer_key",
+          fn: (apiKey) =>
+            extractAnswerKeyFromPdf(akBuf.toString("base64"), apiKey),
+        });
+        pdfAnswers = run.result;
+        keyUsed = run.keyUsed;
+        await setCachedAiResponse(akCacheKey, "import_answer_key", pdfAnswers);
+        usedCache = false;
+      } catch (err) {
+        if (err instanceof AiQuotaError) {
+          return NextResponse.json(
+            { error: err.message },
+            { status: err.status }
+          );
+        }
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Failed to parse answer key PDF.";
+        return NextResponse.json({ error: msg }, { status: 500 });
       }
-      pdfAnswers = await extractAnswerKeyFromPdf(akBuf.toString("base64"));
-      await setCachedAiResponse(akCacheKey, "import_answer_key", pdfAnswers);
-      usedCache = false;
     }
 
     for (const [qNumStr, ans] of Object.entries(pdfAnswers)) {
@@ -287,6 +298,7 @@ export async function POST(request: Request) {
       matchedAnswers,
       uncertainCount,
       cached: usedCache,
+      keyUsed,
       aiQuota,
     },
   });

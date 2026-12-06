@@ -1,15 +1,19 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { BookOpen, FileUp, LayoutDashboard, ShieldCheck, SlidersHorizontal, LogOut } from "lucide-react";
+import { BookOpen, FileUp, KeyRound, LayoutDashboard, ShieldCheck, SlidersHorizontal, LogOut } from "lucide-react";
 import { signOut } from "@/lib/auth";
 import { getCurrentUser } from "@/lib/session";
 import { getAiUsageSummary } from "@/lib/ai-guard";
+import { getUserAiKeysSummary } from "@/lib/ai-keys";
 
 async function NavUserBar() {
   const user = await getCurrentUser();
   if (!user) return null;
 
-  const aiQuota = await getAiUsageSummary(user.id, user.dailyAiLimit);
+  const [aiQuota, aiKeys] = await Promise.all([
+    getAiUsageSummary(user.id, user.dailyAiLimit),
+    getUserAiKeysSummary(user.id),
+  ]);
 
   return (
     <div className="flex flex-wrap items-center gap-2 sm:gap-4">
@@ -56,12 +60,22 @@ async function NavUserBar() {
       </nav>
 
       <div className="flex items-center gap-2 border-l border-slate-200 pl-3">
-        <span
-          title="Daily AI calls used today"
-          className="hidden sm:inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700"
+        <Link
+          href="/settings/ai"
+          title="Manage & hot-swap Gemini API keys"
+          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
+            aiKeys.activePersonalKey
+              ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+          }`}
         >
-          AI {aiQuota.used}/{aiQuota.limit}
-        </span>
+          <KeyRound className="h-3 w-3" />
+          <span className="hidden sm:inline">
+            {aiKeys.activePersonalKey
+              ? `Key: ${aiKeys.activePersonalKey.label}`
+              : `Shared AI ${aiQuota.used}/${aiQuota.limit}`}
+          </span>
+        </Link>
         <div className="flex items-center gap-2">
           <div className="text-right leading-tight hidden md:block">
             <div className="text-xs font-semibold text-slate-900">

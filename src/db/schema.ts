@@ -287,6 +287,29 @@ export const aiCache = pgTable("ai_cache", {
     .defaultNow(),
 });
 
+export const userAiKeys = pgTable(
+  "user_ai_keys",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    encryptedKey: text("encrypted_key").notNull(),
+    maskedKey: text("masked_key").notNull(),
+    isActive: boolean("is_active").notNull().default(false),
+    isEnabled: boolean("is_enabled").notNull().default(true),
+    lastError: text("last_error"),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("user_ai_keys_user_id_idx").on(t.userId)]
+);
+
 // Relations
 export const examsRelations = relations(exams, ({ many }) => ({
   papers: many(papers),

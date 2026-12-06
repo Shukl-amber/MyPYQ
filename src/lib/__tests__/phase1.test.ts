@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument } from "pdf-lib";
 import { parseAnswerKeyText } from "../answer-key-parser";
+import { decryptSecret, encryptSecret, maskApiKey } from "../crypto";
 import { parsePageRange, splitPdfPages } from "../pdf-chunker";
 import {
   evaluateAnswer,
@@ -192,4 +193,13 @@ test("splitPdfPages chunks selected pages without overlap", async () => {
       [5, 6],
     ]
   );
+});
+
+test("encryptSecret, decryptSecret, and maskApiKey round-trip securely", () => {
+  const sampleKey = "AIzaSyDemoKey1234567890AbCdEfGhIj";
+  const encrypted = encryptSecret(sampleKey);
+  assert.notEqual(encrypted, sampleKey);
+  assert.equal(encrypted.split(":").length, 3);
+  assert.equal(decryptSecret(encrypted), sampleKey);
+  assert.equal(maskApiKey(sampleKey), "AIza••••GhIj");
 });

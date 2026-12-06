@@ -7,6 +7,7 @@ import {
   type EditableQuestion,
   type ExamOption,
 } from "@/components/paper-editor";
+import { KeyHotswapBar } from "@/components/key-hotswap-bar";
 
 export function AdminImportClient({ exams }: { exams: ExamOption[] }) {
   const [examId, setExamId] = useState(exams[0]?.id ?? "");
@@ -134,6 +135,8 @@ export function AdminImportClient({ exams }: { exams: ExamOption[] }) {
           {error}
         </div>
       )}
+
+      <KeyHotswapBar />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div>

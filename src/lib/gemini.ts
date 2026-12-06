@@ -6,14 +6,40 @@ import { buildPdfSlice, splitPdfPages, type PdfChunk } from "@/lib/pdf-chunker";
 
 const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 
-function getClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+function getClient(overrideApiKey?: string): GoogleGenAI {
+  const apiKey = overrideApiKey?.trim() || process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new Error(
-      "GEMINI_API_KEY is not configured. Add it to your environment variables."
+      "GEMINI_API_KEY is not configured. Add a personal API key in AI Keys or set GEMINI_API_KEY."
     );
   }
   return new GoogleGenAI({ apiKey });
+}
+
+export async function testGeminiApiKey(apiKey: string): Promise<{
+  ok: boolean;
+  model: string;
+  error?: string;
+}> {
+  try {
+    const ai = getClient(apiKey);
+    await ai.models.generateContent({
+      model: DEFAULT_MODEL,
+      contents: "Reply with OK",
+      config: {
+        maxOutputTokens: 8,
+        temperature: 0,
+      },
+    });
+    return { ok: true, model: DEFAULT_MODEL };
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : "Key verification failed";
+    return {
+      ok: false,
+      model: DEFAULT_MODEL,
+      error: raw.replace(/AIza[0-9A-Za-z_-]{20,}/g, "AIza••••"),
+    };
+  }
 }
 
 export const ExtractedQuestionSchema = z.object({
@@ -327,11 +353,12 @@ export async function extractQuestionsWithGemini(params: {
   pdfBuffer?: Buffer;
   questionPageRange?: string;
   rawText?: string;
+  apiKey?: string;
 }): Promise<{
   questions: ExtractedQuestion[];
   embeddedAnswers: Record<number, string>;
 }> {
-  const ai = getClient();
+  const ai = getClient(params.apiKey);
   const systemInstruction = buildExtractionSystemInstruction(params);
 
   const collectedSets: Array<{
@@ -467,9 +494,10 @@ export async function extractQuestionsWithGemini(params: {
 }
 
 export async function extractAnswerKeyFromPdf(
-  pdfBase64: string
+  pdfBase64: string,
+  apiKey?: string
 ): Promise<Record<number, string>> {
-  const ai = getClient();
+  const ai = getClient(apiKey);
 
   const response = await ai.models.generateContent({
     model: DEFAULT_MODEL,
